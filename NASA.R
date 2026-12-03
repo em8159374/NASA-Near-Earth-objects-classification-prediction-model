@@ -377,6 +377,161 @@ for (i in seq_along(thresholds)) {
 threshold_results
 
 
+install.packages("randomForest")
+library("randomForest")
+rf_train <- train_data %>%
+  dplyr::select(
+    is_potentially_hazardous_asteroid,
+    is_sentry_object,
+    kilometers_estimated_diameter_min,
+    absolute_magnitude_h,
+    orbit_class_type,
+    perihelion_distance,
+    aphelion_distance,
+    first_observation_year,
+    observation_period_days,
+    month_of_year
+  ) %>%
+  tidyr::drop_na()
+
+rf_test <- test_data %>%
+  dplyr::select(
+    is_potentially_hazardous_asteroid,
+    is_sentry_object,
+    kilometers_estimated_diameter_min,
+    absolute_magnitude_h,
+    orbit_class_type,
+    perihelion_distance,
+    aphelion_distance,
+    first_observation_year,
+    observation_period_days,
+    month_of_year
+  ) %>%
+  tidyr::drop_na()
+set.seed(123)
+
+bag_model <- randomForest(
+  is_potentially_hazardous_asteroid ~ .,
+  data = rf_train,
+  mtry = 9,
+  ntree = 500,
+  importance = TRUE
+)
+bag_model
+RF_model_1 <- randomForest(
+  is_potentially_hazardous_asteroid ~ .,
+  data = rf_train,
+  mtry = 3,
+  ntree = 500,
+  importance = TRUE
+)
+RF_model_1
+
+rf_tuning <- tuneRF(
+  x = rf_train %>%
+    dplyr::select(-is_potentially_hazardous_asteroid),
+  y = rf_train$is_potentially_hazardous_asteroid,
+  mtryStart = 2,
+  ntreeTry = 500,
+  stepFactor = 1.5,
+  improve = 0.01,
+  trace = TRUE,
+  plot = TRUE
+)
+rf_tuning
+plot(RF_model_1)
+importance(RF_model_1)
+varImpPlot(RF_model_1)
+
+rf_predictions <- predict(
+  RF_model_1,
+  newdata = rf_test,
+  type = "prob"
+)
+
+rf_predicted_class <- factor(
+  ifelse(rf_predictions[, "Yes"] >= 0.5, "Yes", "No"),
+  levels = c("No", "Yes")
+)
+confusionMatrix(
+  rf_predicted_class,
+  rf_test$is_potentially_hazardous_asteroid,
+  positive = "Yes"
+)
+
+SVM_model_1 <- svm(
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  kernel = "radial",
+  cost = 1,
+  gamma = 1,
+  scale = TRUE,
+  probability = TRUE
+)
+summary(SVM_model_1)
+set.seed(12345)
+SVM_tuning_1 <- tune(
+  svm,
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  kernel = "radial",
+  ranges = list(
+    cost = c(0.1, 1, 10),
+    gamma = c(0.5, 1, 2, 3)
+  ),
+  tunecontrol = tune.control(
+    sampling = "cross",
+    cross = 3
+  )
+)
+SVM_tuning_1
+
+SVM_tuning_2 <- tune(
+  svm,
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  kernel = "radial",
+  ranges = list(
+    cost = c(0.1, 1, 10),
+    gamma = c(1, 2, 3)
+  )
+)
+SVM_tuning_2
+SVM_tuning_3 <- tune(
+  svm,
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  kernel = "radial",
+  ranges = list(
+    cost = c(0.1, 1, 10),
+    gamma = c(0.5, 1)
+  )
+)
+SVM_tuning_3
+
+SVM_model_2 <- svm(
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  kernel = "radial",
+  cost = 1,
+  gamma = 0.5,
+  scale = TRUE,
+  probability = TRUE
+)
+summary(SVM_model_2)
+
+test_clean <- na.omit(test_data)
+svm.pred <- predict(
+  SVM_model_2,
+  newdata = test_clean
+)
+svm_cm <- confusionMatrix(
+  data = factor(svm.pred, levels = levels(test_clean$is_potentially_hazardous_asteroid)),
+  reference = test_clean$is_potentially_hazardous_asteroid,
+  positive = "Yes"
+)
+svm_cm
+
 
 
 
