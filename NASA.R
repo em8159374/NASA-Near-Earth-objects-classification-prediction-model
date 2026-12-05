@@ -1,7 +1,19 @@
+#########################################################################################################
+## MAST6100 FINAL PROJECT
+## NASA NEAR-EARTH OBJECTS PREDICTION ANALYSIS
+## Emily Nix - en288
+##
+## Objective:
+##
+## Columns in dataset:
+## 
+## Recommended environment:
+## 
+#########################################################################################################
+
 # This section determines if any of the packages are currently uninstalled on users device and automatically installs the pakcages that are necessary but missing
 required_packages <- c(
-  "hnp", "caret", "rsample", "dplyr",
-  "e1071", "ROCR", "tidyverse", "car")
+  "tidyverse", "dplyr", "car", "rsample", "yardstick", "caret", "MASS", "e1071", "randomForest", "keras3", "ROCR")
 # Identify packages that are not currently installed.
 missing_packages <- required_packages[
   !required_packages %in% installed.packages()[, "Package"]]
@@ -9,36 +21,30 @@ missing_packages <- required_packages[
 if (length(missing_packages) > 0) {install.packages(missing_packages)}
 
 # Packages that need to be installed for this code (only need to be installed once)
-# install.packages("hnp")
-# install.packages("caret")
-# install.packages("rsample")
-# install.packages("dplyr")
-# install.packages("e1071")
-# install.packages("ROCR")
 # install.packages("tidyverse")
+# install.packages("dplyr")
 # install.packages("car")
+# install.packages("rsample")
+# install.packages("yardstick")
+# install.packages("caret")
+# install.packages("MASS")
+# install.packages("e1071")
+# install.packages("randomForest")
+# install.packages("keras3")
+# install.packages("ROCR")
 
 # Load libraries from packages - this must be run to load the library into the R document
 library(tidyverse)
 library(dplyr)
 library(car)
 library(rsample)
-install.packages("yardstick")
-library("yardstick")
+library(yardstick)
 library(caret)
-install.packages("MASS")
 library(MASS)
 library(e1071)
-install.packages("randomForest")
-library("randomForest")
-install.packages("keras3")
-library("keras3")
+library(randomForest)
+library(keras3)
 library(ROCR)
-
-##
-
-
-library(hnp)
 ###############################################################################
 
 ###################
@@ -57,6 +63,8 @@ dim(NASA_NearEarthObjects)
 str(NASA_NearEarthObjects)
 NASA_NearEarthObjects$designation[!grepl("^-?[0-9.]+$", NASA_NearEarthObjects$designation)]
 # Investigate what's causing the desgination column to be character not numeric
+# outcome example: [1] "1979 XB"    "1982 YA" , this is just how the column is formatted so no concerns raised.
+# Around 21000 observations have this structure
 sum(duplicated(NASA_NearEarthObjects))
 sum(is.na(NASA_NearEarthObjects))
 colSums(is.na(NASA_NearEarthObjects))
@@ -74,8 +82,6 @@ NASA_Clean$is_sentry_object <- NULL
 length(unique(NASA_Clean$designation))
 NASA_Clean$designation <- NULL
 
-length(unique(NASA_Clean$orbit_id))
-
 colSums(is.na(NASA_Clean))
 summary(NASA_Clean)
 
@@ -88,22 +94,19 @@ table(NASA_Clean$orbit_class_type)
 NASA_Clean <- na.omit(NASA_Clean)
 # Important to note this step was done as when it comes to predictions the columns must be of same length and there are only 16 missing values across the whole dataset (0.067%)
 
+prop.table(table(NASA_Clean$is_potentially_hazardous_asteroid))*100
+
 #####################################
 ## EXPLORATORY DATA ANALYSIS (EDA) ##
 #####################################
-
-ggplot(NASA_Clean, aes(x = absolute_magnitude_h)) +
-  geom_histogram(binwidth = 10, fill = "slateblue", colour = "midnightblue", alpha = 0.8, na.rm = TRUE) +
-  labs(title = "Distribution of absolute magnitude",
-       x = "|Magnitude|", y = "Height")
-
 ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_min, fill = is_potentially_hazardous_asteroid)) +
   geom_histogram(binwidth = 3, color = "midnightblue", alpha = 0.8) +
   facet_wrap(~ is_potentially_hazardous_asteroid, ncol = 2) + 
   scale_fill_manual(values = c(
     "FALSE" = "slateblue",
     "TRUE" = "dodgerblue3"
-  )) +
+  ),
+  guide = "none") +
   labs(
     title = "Distribution of min diameter by whether it is a potentially hazardous asteroid",
     x = "Estimated minimum diameter (km)",
@@ -116,11 +119,13 @@ ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentia
   scale_fill_manual(values = c(
     "FALSE" = "slateblue",
     "TRUE" = "dodgerblue3"
-  )) +
+  ),
+  guide = "none") +
   labs(
     title = "Distribution of max diameter by whether it is a potentially hazardous asteroid",
     x = "Estimated maximum diameter (km)",
-    y = "Count of Asteroids"
+    y = "Count of Asteroids",
+    fill = NULL
   )
 
 ggplot(NASA_Clean, aes(x = orbit_class_type, fill = is_potentially_hazardous_asteroid)) +
@@ -128,7 +133,8 @@ ggplot(NASA_Clean, aes(x = orbit_class_type, fill = is_potentially_hazardous_ast
   scale_fill_manual(values = c(
     "FALSE" = "slateblue",
     "TRUE" = "dodgerblue3"
-  )) +
+  ),
+  guide = "none") +
   labs(
     title = "Proportion of potentially hazardous asteroids by orbit class",
     x = "Orbit class",
@@ -215,7 +221,7 @@ NASA_Clean %>%
   ggplot(aes(x = year, y = total_asteroids)) +
   geom_col(fill = "dodgerblue3", colour = "midnightblue") +
   labs(
-    title = "Total Number of Asteroids by Year",
+    title = "Total Number of Observed Asteroids by Year",
     x = "Year of First Observation",
     y = "Total Number of Asteroids"
   )
@@ -245,7 +251,7 @@ ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = apheli
     "TRUE" = "dodgerblue3"
   )) +
   labs(
-    title = "Aphelion Distance by Whether the Asteroid is Hazardous or Not",
+    title = "Aphelion Distance by Whether the Asteroid is Hazardous or Not (log scale)",
     x = "Potentially Hazardous?",
     y = "Aphelion Distance"
   ) +
@@ -302,13 +308,15 @@ vif_test_model <- glm(
   data = NASA_UdatedDataForModel,
   family = binomial
 )
+# Fit a temporary glm model to assess for collinearity between predictors
+# This produces a warning message - this warning message is just due to the high multicollinearity between the two diameter predictors
 car::vif(vif_test_model)
 
-NASA_UdatedDataForModel$kilometers_estimated_diameter_max <- NULL
+NASA_UdatedDataForModel$kilometers_estimated_diameter_min <- NULL
 vif_test_model2 <- glm(
   is_potentially_hazardous_asteroid ~
     absolute_magnitude_h +
-    kilometers_estimated_diameter_min + 
+    kilometers_estimated_diameter_max + 
     orbit_class_type +
     perihelion_distance +
     aphelion_distance +
@@ -890,3 +898,66 @@ DL_cm_test <- confusionMatrix(
   positive = "True"
 )
 DL_cm_test
+
+#####################
+## ROC COMPARISONS ##
+#####################
+testdata_numeric <- ifelse(
+  test_data$is_potentially_hazardous_asteroid == "True", 1, 0)
+pred_logistic <- prediction(logistic_prob_test, testdata_numeric)
+pred_LDA <- prediction(LDA_prob_test, testdata_numeric)
+pred_RF <- prediction(RF_prob_test, testdata_numeric)
+pred_SVM <- prediction(SVM_prob_test, testdata_numeric)
+pred_DL <- prediction(DL_prob_test, testdata_numeric)
+roc_logistic <- performance(pred_logistic, "tpr", "fpr")
+roc_LDA <- performance(pred_LDA, "tpr", "fpr")
+roc_RF <- performance(pred_RF, "tpr", "fpr")
+roc_SVM <- performance(pred_SVM, "tpr", "fpr")
+roc_DL <- performance(pred_DL, "tpr", "fpr")
+auc_logistic <- performance(pred_logistic, "auc")@y.values[[1]]
+auc_LDA <- performance(pred_LDA, "auc")@y.values[[1]]
+auc_RF <- performance(pred_RF, "auc")@y.values[[1]]
+auc_SVM <- performance(pred_SVM, "auc")@y.values[[1]]
+auc_DL <- performance(pred_DL, "auc")@y.values[[1]]
+
+plot(
+  roc_logistic,
+  col = "darkorchid",
+  lwd = 2,
+  main = "ROC Curve Comparison of the five Models"
+)
+plot(roc_LDA, add = TRUE, col = "deepskyblue3", lwd = 2)
+plot(roc_RF, add = TRUE, col = "seagreen", lwd = 2)
+plot(roc_SVM, add = TRUE, col = "sandybrown", lwd = 2)
+plot(roc_DL, add = TRUE, col = "palevioletred1", lwd = 2)
+abline(a = 0, b = 1, lty = 2, col = "grey")
+legend(
+  "bottomright",
+  legend = c(
+    paste("Logistic Regression (Area Under Curve =", round(auc_logistic, 3), ")"),
+    paste("LDA (Area Under Curve =", round(auc_LDA, 3), ")"),
+    paste("Random Forest (Area Under Curve =", round(auc_RF, 3), ")"),
+    paste("SVM (Area Under Curve =", round(auc_SVM, 3), ")"),
+    paste("Deep Learning (Area Under Curve =", round(auc_DL, 3), ")")
+  ),
+  col = c("darkorchid", "deepskyblue3", "seagreen", "palevioletred1", "sandybrown"),
+  lwd = 4
+)
+
+AUC_comparison <- data.frame(
+  Model = c(
+    "Logistic Regression",
+    "LDA",
+    "Random Forest",
+    "SVM",
+    "Deep Learning"
+  ),
+  AUC = c(
+    auc_logistic,
+    auc_LDA,
+    auc_RF,
+    auc_SVM,
+    auc_DL
+  )
+)
+AUC_comparison[order(-AUC_comparison$AUC), ]
