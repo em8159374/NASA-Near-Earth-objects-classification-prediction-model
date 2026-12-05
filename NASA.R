@@ -26,10 +26,18 @@ library(rsample)
 install.packages("yardstick")
 library("yardstick")
 library(caret)
+install.packages("MASS")
+library(MASS)
+library(e1071)
+install.packages("randomForest")
+library("randomForest")
+install.packages("keras3")
+library("keras3")
+library(ROCR)
 
 ##
-library(e1071)
-library(ROCR)
+
+
 library(hnp)
 ###############################################################################
 
@@ -386,38 +394,39 @@ logistic_cm_improved_train <- confusionMatrix(
 logistic_cm_improved_train
 
 thresholds <- seq(0.05, 0.95, by = 0.01)
-threshold_results <- data.frame(
+threshold_results_logistic <- data.frame(
   threshold = thresholds,
   precision = NA,
   recall = NA,
   f1 = NA
 )
+# This thresholds variable will be used in all 5 models
 for (i in seq_along(thresholds)) {
-  predicted_class <- ifelse(
+  predicted_class_logistic <- ifelse(
     logistic_prob_train >= thresholds[i],
     "True",
     "False"
   )
-  predicted_class <- factor(
-    predicted_class,
+  predicted_class_logistic <- factor(
+    predicted_class_logistic,
     levels = c("False", "True")
   )
-  cm <- confusionMatrix(
-    predicted_class,
+  cm_logistic <- confusionMatrix(
+    predicted_class_logistic,
     train_data$is_potentially_hazardous_asteroid,
     positive = "True"
   )
-  threshold_results$precision[i] <- cm$byClass["Pos Pred Value"]
-  threshold_results$recall[i] <- cm$byClass["Sensitivity"]
-  threshold_results$f1[i] <- cm$byClass["F1"]
+  threshold_results_logistic$precision[i] <- cm_logistic$byClass["Pos Pred Value"]
+  threshold_results_logistic$recall[i] <- cm_logistic$byClass["Sensitivity"]
+  threshold_results_logistic$f1[i] <- cm_logistic$byClass["F1"]
 }
-best_threshold <- threshold_results[
-  which.max(threshold_results$f1),
+best_threshold_logistic <- threshold_results_logistic[
+  which.max(threshold_results_logistic$f1),
 ]
-best_threshold
+best_threshold_logistic
 
 logistic_pred_best_threshold_train <- factor(
-  ifelse(logistic_prob_train >= best_threshold$threshold, "True", "False"),
+  ifelse(logistic_prob_train >= best_threshold_logistic$threshold, "True", "False"),
   levels = c("False", "True")
 )
 logistic_cm_best_threshold_train <- confusionMatrix(
@@ -427,234 +436,93 @@ logistic_cm_best_threshold_train <- confusionMatrix(
 )
 logistic_cm_best_threshold_train
 
-install.packages("MASS")
-library(MASS)
+logistic_prob_test <- predict(
+  stepwise_model,
+  newdata = test_data,
+  type = "response"
+)
+logistic_pred_test <- factor(
+  ifelse(logistic_prob_test >= best_threshold_logistic$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+logistic_cm_test <- confusionMatrix(
+  logistic_pred_test,
+  test_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+logistic_cm_test
 
-LDA_model_1 <- MASS::lda(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + is_sentry_object + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
+########################################
+## LINEAR DISCRIMINANT ANALYSIS (LDA) ##
+########################################
+LDA_model_1 <- MASS::lda(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
               data = train_data)
-# NOTE WE REMOVED THE KM MAX DUE TO COLLINEARITY
 LDA_model_1
-lda_predictions <- predict(
+
+LDA_prob_train <- predict(
+  LDA_model_1,
+  newdata = train_data
+)$posterior[, "True"]
+
+threshold_results_LDA <- data.frame(
+  threshold = thresholds,
+  precision = NA,
+  recall = NA,
+  f1 = NA
+)
+for (i in seq_along(thresholds)) {
+  predicted_class_LDA <- ifelse(
+    LDA_prob_train >= thresholds[i],
+    "True",
+    "False"
+  )
+  predicted_class_LDA <- factor(
+    predicted_class_LDA,
+    levels = c("False", "True")
+  )
+  cm_LDA <- confusionMatrix(
+    predicted_class_LDA,
+    train_data$is_potentially_hazardous_asteroid,
+    positive = "True"
+  )
+  threshold_results_LDA$precision[i] <- cm_LDA$byClass["Pos Pred Value"]
+  threshold_results_LDA$recall[i] <- cm_LDA$byClass["Sensitivity"]
+  threshold_results_LDA$f1[i] <- cm_LDA$byClass["F1"]
+}
+best_threshold_LDA <- threshold_results_LDA[
+  which.max(threshold_results_LDA$f1),
+]
+best_threshold_LDA
+
+LDA_pred_best_threshold_train <- factor(
+  ifelse(LDA_prob_train >= best_threshold_LDA$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+LDA_cm_best_threshold_train <- confusionMatrix(
+  LDA_pred_best_threshold_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+LDA_cm_best_threshold_train
+
+LDA_prob_test <- predict(
   LDA_model_1,
   newdata = test_data
+)$posterior[, "True"]
+LDA_pred_test <- factor(
+  ifelse(LDA_prob_test >= best_threshold_LDA$threshold, "True", "False"),
+  levels = c("False", "True")
 )
-head(lda_predictions$class)
-
-head(lda_predictions$posterior)
-sum(is.na(lda_predictions$class))
-
-lda_results <- tibble(
-  truth = test_data$is_potentially_hazardous_asteroid,
-  estimate = lda_predictions$class,
-  .pred_Yes = lda_predictions$posterior[, "Yes"]
+LDA_cm_test <- confusionMatrix(
+  LDA_pred_test,
+  test_data$is_potentially_hazardous_asteroid,
+  positive = "True"
 )
-conf_mat(
-  lda_results,
-  truth = truth,
-  estimate = estimate
-)
+LDA_cm_test
 
-accuracy(
-  lda_results,
-  truth = truth,
-  estimate = estimate
-)
-
-precision(
-  lda_results,
-  truth = truth,
-  estimate = estimate,
-  event_level = "second"
-)
-
-recall(
-  lda_results,
-  truth = truth,
-  estimate = estimate,
-  event_level = "second"
-)
-
-f_meas(
-  lda_results,
-  truth = truth,
-  estimate = estimate,
-  event_level = "second"
-)
-
-roc_auc(
-  lda_results,
-  truth = truth,
-  .pred_Yes,
-  event_level = "second"
-)
-install.packages("tidymodels")
-library("tidymodels")
-threshold_results <- tibble(
-  threshold = seq(0.1, 0.9, by = 0.1)
-) %>%
-  rowwise() %>%
-  mutate(
-    estimate = list(
-      factor(
-        ifelse(lda_results$.pred_Yes >= threshold, "Yes", "No"),
-        levels = c("No", "Yes")
-      )
-    ),
-    recall = recall_vec(
-      lda_results$truth,
-      estimate[[1]],
-      event_level = "second"
-    ),
-    precision = precision_vec(
-      lda_results$truth,
-      estimate[[1]],
-      event_level = "second"
-    ),
-    f1 = f_meas_vec(
-      lda_results$truth,
-      estimate[[1]],
-      event_level = "second"
-    )
-  ) %>%
-  ungroup() %>%
-  select(threshold, recall, precision, f1)
-
-threshold_results
-
-actual_class <- as.character(lda_results$truth)
-probability <- lda_results$.pred_Yes
-
-thresholds <- seq(0.1, 0.9, by = 0.1)
-
-threshold_results <- data.frame(
-  threshold = thresholds,
-  recall = NA_real_,
-  precision = NA_real_,
-  f1 = NA_real_
-)
-
-for (i in seq_along(thresholds)) {
-  
-  predicted_class <- ifelse(
-    probability >= thresholds[i],
-    "Yes",
-    "No"
-  )
-  
-  TP <- sum(predicted_class == "Yes" & actual_class == "Yes", na.rm = TRUE)
-  FP <- sum(predicted_class == "Yes" & actual_class == "No", na.rm = TRUE)
-  FN <- sum(predicted_class == "No" & actual_class == "Yes", na.rm = TRUE)
-  
-  precision_value <- if ((TP + FP) == 0) {
-    NA_real_
-  } else {
-    TP / (TP + FP)
-  }
-  
-  recall_value <- if ((TP + FN) == 0) {
-    NA_real_
-  } else {
-    TP / (TP + FN)
-  }
-  
-  f1_value <- if (is.na(precision_value) || is.na(recall_value) ||
-                  (precision_value + recall_value) == 0) {
-    NA_real_
-  } else {
-    2 * precision_value * recall_value /
-      (precision_value + recall_value)
-  }
-  
-  threshold_results$precision[i] <- precision_value
-  threshold_results$recall[i] <- recall_value
-  threshold_results$f1[i] <- f1_value
-}
-
-threshold_results
-
-
-install.packages("randomForest")
-library("randomForest")
-rf_train <- train_data %>%
-  dplyr::select(
-    is_potentially_hazardous_asteroid,
-    is_sentry_object,
-    kilometers_estimated_diameter_min,
-    absolute_magnitude_h,
-    orbit_class_type,
-    perihelion_distance,
-    aphelion_distance,
-    first_observation_year,
-    observation_period_days,
-    month_of_year
-  ) %>%
-  tidyr::drop_na()
-
-rf_test <- test_data %>%
-  dplyr::select(
-    is_potentially_hazardous_asteroid,
-    is_sentry_object,
-    kilometers_estimated_diameter_min,
-    absolute_magnitude_h,
-    orbit_class_type,
-    perihelion_distance,
-    aphelion_distance,
-    first_observation_year,
-    observation_period_days,
-    month_of_year
-  ) %>%
-  tidyr::drop_na()
-set.seed(123)
-
-bag_model <- randomForest(
-  is_potentially_hazardous_asteroid ~ .,
-  data = rf_train,
-  mtry = 9,
-  ntree = 500,
-  importance = TRUE
-)
-bag_model
-RF_model_1 <- randomForest(
-  is_potentially_hazardous_asteroid ~ .,
-  data = rf_train,
-  mtry = 3,
-  ntree = 500,
-  importance = TRUE
-)
-RF_model_1
-
-rf_tuning <- tuneRF(
-  x = rf_train %>%
-    dplyr::select(-is_potentially_hazardous_asteroid),
-  y = rf_train$is_potentially_hazardous_asteroid,
-  mtryStart = 2,
-  ntreeTry = 500,
-  stepFactor = 1.5,
-  improve = 0.01,
-  trace = TRUE,
-  plot = TRUE
-)
-rf_tuning
-plot(RF_model_1)
-importance(RF_model_1)
-varImpPlot(RF_model_1)
-
-rf_predictions <- predict(
-  RF_model_1,
-  newdata = rf_test,
-  type = "prob"
-)
-
-rf_predicted_class <- factor(
-  ifelse(rf_predictions[, "Yes"] >= 0.5, "Yes", "No"),
-  levels = c("No", "Yes")
-)
-confusionMatrix(
-  rf_predicted_class,
-  rf_test$is_potentially_hazardous_asteroid,
-  positive = "Yes"
-)
-
+##################################
+## SUPPORT VECTOR MACHINE (SVM) ##
+##################################
 SVM_model_1 <- svm(
   is_potentially_hazardous_asteroid ~ .,
   data = train_data,
@@ -665,7 +533,8 @@ SVM_model_1 <- svm(
   probability = TRUE
 )
 summary(SVM_model_1)
-set.seed(12345)
+
+set.seed(123)
 SVM_tuning_1 <- tune(
   svm,
   is_potentially_hazardous_asteroid ~ .,
@@ -716,14 +585,308 @@ SVM_model_2 <- svm(
 )
 summary(SVM_model_2)
 
-test_clean <- na.omit(test_data)
-svm.pred <- predict(
+SVM_prob_train <- predict(
   SVM_model_2,
-  newdata = test_clean
+  newdata = train_data,
+  probability = TRUE
 )
-svm_cm <- confusionMatrix(
-  data = factor(svm.pred, levels = levels(test_clean$is_potentially_hazardous_asteroid)),
-  reference = test_clean$is_potentially_hazardous_asteroid,
-  positive = "Yes"
+SVM_prob_train <- attr(
+  SVM_prob_train,
+  "probabilities"
+)[, "True"]
+threshold_results_SVM <- data.frame(
+  threshold = thresholds,
+  precision = NA,
+  recall = NA,
+  f1 = NA
 )
-svm_cm
+for (i in seq_along(thresholds)) {
+  predicted_class_SVM <- ifelse(
+    SVM_prob_train >= thresholds[i],
+    "True",
+    "False"
+  )
+  predicted_class_SVM <- factor(
+    predicted_class_SVM,
+    levels = c("False", "True")
+  )
+  cm_SVM <- confusionMatrix(
+    predicted_class_SVM,
+    train_data$is_potentially_hazardous_asteroid,
+    positive = "True"
+  )
+  threshold_results_SVM$precision[i] <- cm_SVM$byClass["Pos Pred Value"]
+  threshold_results_SVM$recall[i] <- cm_SVM$byClass["Sensitivity"]
+  threshold_results_SVM$f1[i] <- cm_SVM$byClass["F1"]
+}
+best_threshold_SVM <- threshold_results_SVM[
+  which.max(threshold_results_SVM$f1),
+]
+best_threshold_SVM
+
+SVM_pred_best_threshold_train <- factor(
+  ifelse(SVM_prob_train >= best_threshold_SVM$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+SVM_cm_best_threshold_train <- confusionMatrix(
+  SVM_pred_best_threshold_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+SVM_cm_best_threshold_train
+
+SVM_prob_test <- predict(
+  SVM_model_2,
+  newdata = test_data,
+  probability = TRUE
+)
+SVM_prob_test <- attr(
+  SVM_prob_test,
+  "probabilities"
+)[, "True"]
+SVM_pred_test <- factor(
+  ifelse(SVM_prob_test >= best_threshold_SVM$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+SVM_cm_test <- confusionMatrix(
+  SVM_pred_test,
+  test_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+SVM_cm_test
+
+########################
+## RANDOM FOREST (RF) ##
+########################
+set.seed(1234)
+bag_model <- randomForest(
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  mtry = 8,
+  ntree = 500,
+  importance = TRUE
+)
+bag_model
+
+RF_model_1 <- randomForest(
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data,
+  mtry = 3,
+  ntree = 500,
+  importance = TRUE
+)
+RF_model_1
+
+RF_tuning <- tuneRF(
+  x = train_data %>%
+    dplyr::select(-is_potentially_hazardous_asteroid),
+  y = train_data$is_potentially_hazardous_asteroid,
+  mtryStart = 2,
+  ntreeTry = 500,
+  stepFactor = 1.5,
+  improve = 0.01,
+  trace = TRUE,
+  plot = TRUE
+)
+RF_tuning
+plot(RF_model_1)
+importance(RF_model_1)
+varImpPlot(RF_model_1)
+
+RF_prob_train <- predict(
+  RF_model_1,
+  newdata = train_data,
+  type = "prob"
+)[, "True"]
+threshold_results_RF <- data.frame(
+  threshold = thresholds,
+  precision = NA,
+  recall = NA,
+  f1 = NA
+)
+for (i in seq_along(thresholds)) {
+  predicted_class_RF <- ifelse(
+    RF_prob_train >= thresholds[i],
+    "True",
+    "False"
+  )
+  predicted_class_RF <- factor(
+    predicted_class_RF,
+    levels = c("False", "True")
+  )
+  cm_RF <- confusionMatrix(
+    predicted_class_RF,
+    train_data$is_potentially_hazardous_asteroid,
+    positive = "True"
+  )
+  threshold_results_RF$precision[i] <- cm_RF$byClass["Pos Pred Value"]
+  threshold_results_RF$recall[i] <- cm_RF$byClass["Sensitivity"]
+  threshold_results_RF$f1[i] <- cm_RF$byClass["F1"]
+}
+best_threshold_RF <- threshold_results_RF[
+  which.max(threshold_results_RF$f1),
+]
+best_threshold_RF
+
+RF_pred_best_threshold_train <- factor(
+  ifelse(RF_prob_train >= best_threshold_RF$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+RF_cm_best_threshold_train <- confusionMatrix(
+  RF_pred_best_threshold_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+RF_cm_best_threshold_train
+
+RF_prob_test <- predict(
+  RF_model_1,
+  newdata = test_data,
+  type = "prob"
+)[, "True"]
+RF_pred_test <- factor(
+  ifelse(RF_prob_test >= best_threshold_RF$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+RF_cm_test <- confusionMatrix(
+  RF_pred_test,
+  test_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+RF_cm_test
+
+#########################
+## DEEP LEARNING MODEL ##
+#########################
+x_train_DL <- model.matrix(
+  is_potentially_hazardous_asteroid ~ .,
+  data = train_data
+)[, -1]
+x_test_DL <- model.matrix(
+  is_potentially_hazardous_asteroid ~ .,
+  data = test_data
+)[, -1]
+
+train_means_DL <- colMeans(x_train_DL)
+train_sds_DL <- apply(x_train_DL, 2, sd)
+
+x_train_DL <- scale(
+  x_train_DL,
+  center = train_means_DL,
+  scale = train_sds_DL
+)
+
+x_test_DL <- scale(
+  x_test_DL,
+  center = train_means_DL,
+  scale = train_sds_DL
+)
+y_train_DL <- ifelse(train_data$is_potentially_hazardous_asteroid == "True", 1, 0)
+y_test_DL <- ifelse(test_data$is_potentially_hazardous_asteroid == "True", 1, 0)
+DL_model <- keras_model_sequential() %>%
+  layer_dense(
+    units = 16,
+    activation = "relu",
+    input_shape = ncol(x_train_DL)
+  ) %>%
+  layer_dense(
+    units = 16,
+    activation = "relu"
+  ) %>%
+  layer_dense(
+    units = 1,
+    activation = "sigmoid"
+  )
+DL_model %>% compile(
+  optimizer = "rmsprop",
+  loss = "binary_crossentropy",
+  metrics = c("accuracy")
+)
+
+set.seed(12345)
+history_DL <- DL_model %>% fit(
+  x_train_DL,
+  y_train_DL,
+  epochs = 20,
+  batch_size = 512,
+  validation_split = 0.2
+)
+plot(history_DL)
+DL_probabilities <- predict(DL_model, x_test_DL)
+
+DL_predicted_class <- ifelse(
+  DL_probabilities >= 0.5,
+  "True",
+  "False"
+)
+
+DL_predicted_class <- factor(
+  DL_predicted_class,
+  levels = c("False", "True")
+)
+
+DL_confusion <- confusionMatrix(
+  DL_predicted_class,
+  factor(test_data$is_potentially_hazardous_asteroid, levels = c("False", "True")),
+  positive = "True"
+)
+
+DL_confusion
+
+DL_prob_train <- as.vector(
+  predict(DL_model, x_train_DL)
+)
+threshold_results_DL <- data.frame(
+  threshold = thresholds,
+  precision = NA,
+  recall = NA,
+  f1 = NA
+)
+for (i in seq_along(thresholds)) {
+  predicted_class_DL <- ifelse(
+    DL_prob_train >= thresholds[i],
+    "True",
+    "False"
+  )
+  predicted_class_DL <- factor(
+    predicted_class_DL,
+    levels = c("False", "True")
+  )
+  cm_DL <- confusionMatrix(
+    predicted_class_DL,
+    train_data$is_potentially_hazardous_asteroid,
+    positive = "True"
+  )
+  threshold_results_DL$precision[i] <- cm_DL$byClass["Pos Pred Value"]
+  threshold_results_DL$recall[i] <- cm_DL$byClass["Sensitivity"]
+  threshold_results_DL$f1[i] <- cm_DL$byClass["F1"]
+}
+best_threshold_DL <- threshold_results_DL[
+  which.max(threshold_results_DL$f1),
+]
+best_threshold_DL
+
+DL_pred_best_threshold_train <- factor(
+  ifelse(DL_prob_train >= best_threshold_DL$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+DL_cm_best_threshold_train <- confusionMatrix(
+  DL_pred_best_threshold_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+DL_cm_best_threshold_train
+
+DL_prob_test <- as.vector(
+  predict(DL_model, x_test_DL)
+)
+DL_pred_test <- factor(
+  ifelse(DL_prob_test >= best_threshold_DL$threshold, "True", "False"),
+  levels = c("False", "True")
+)
+DL_cm_test <- confusionMatrix(
+  DL_pred_test,
+  test_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+DL_cm_test
