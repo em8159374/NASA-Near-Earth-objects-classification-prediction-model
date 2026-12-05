@@ -19,11 +19,15 @@ if (length(missing_packages) > 0) {install.packages(missing_packages)}
 # install.packages("car")
 
 # Load libraries from packages - this must be run to load the library into the R document
-library(car)
 library(tidyverse)
-library(caret)
-library(rsample)
 library(dplyr)
+library(car)
+library(rsample)
+install.packages("yardstick")
+library("yardstick")
+library(caret)
+
+##
 library(e1071)
 library(ROCR)
 library(hnp)
@@ -44,77 +48,216 @@ NASA_NearEarthObjects <- read_csv("NASA Near-Earth Objects.csv")
 dim(NASA_NearEarthObjects)
 str(NASA_NearEarthObjects)
 NASA_NearEarthObjects$designation[!grepl("^-?[0-9.]+$", NASA_NearEarthObjects$designation)]
-# Investigate what's causing the Desgination columns to be character not numeric
+# Investigate what's causing the desgination column to be character not numeric
+sum(duplicated(NASA_NearEarthObjects))
 sum(is.na(NASA_NearEarthObjects))
 colSums(is.na(NASA_NearEarthObjects))
-NASA_NearEarthObjects$name_limited <- NULL
-sum(duplicated(NASA_NearEarthObjects))
+
 NASA_Clean <- NASA_NearEarthObjects
+NASA_Clean$name_limited <- NULL
 NASA_Clean$...1 <- NULL
 NASA_Clean$neo_reference_id <- NULL
 NASA_Clean$name <- NULL
 NASA_Clean$id <- NULL
+NASA_Clean$orbit_class_description <- NULL
+NASA_Clean$orbit_id <- NULL
+NASA_Clean$is_sentry_object <- NULL
+
+length(unique(NASA_Clean$designation))
+NASA_Clean$designation <- NULL
+
+length(unique(NASA_Clean$orbit_id))
+
+colSums(is.na(NASA_Clean))
 summary(NASA_Clean)
 
+invalid_dates <- NASA_Clean %>%
+  filter(first_observation_date > last_observation_date)
+nrow(invalid_dates)
+
 table(NASA_Clean$orbit_class_type)
-cross_check <- NASA_Clean |>
-  mutate(date_ok = last_observation_date >= first_observation_date)
-cross_check[, c("id", "first_observation_date", "last_observation_date", "date_ok")]
-table(NASA_Clean$orbit_class_type, useNA = "ifany")
-table(NASA_Clean$orbit_class_description, useNA = "ifany")
+
+NASA_Clean <- na.omit(NASA_Clean)
+# Important to note this step was done as when it comes to predictions the columns must be of same length and there are only 16 missing values across the whole dataset (0.067%)
 
 #####################################
 ## EXPLORATORY DATA ANALYSIS (EDA) ##
 #####################################
 
 ggplot(NASA_Clean, aes(x = absolute_magnitude_h)) +
-  geom_histogram(binwidth = 10, fill = "steelblue", colour = "white",
-                 na.rm = TRUE) +
+  geom_histogram(binwidth = 10, fill = "slateblue", colour = "midnightblue", alpha = 0.8, na.rm = TRUE) +
   labs(title = "Distribution of absolute magnitude",
-       x = "|Magnitude|", y = "height") +
-  theme_minimal()
+       x = "|Magnitude|", y = "Height")
 
-ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_min, fill = month)) +
-  geom_density(alpha = 0.4) +
-  labs(title = "Temperature Distribution by Month",
-       x = "Temperature (F)", y = "Density") +
-  theme_minimal()
+ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_min, fill = is_potentially_hazardous_asteroid)) +
+  geom_histogram(binwidth = 3, color = "midnightblue", alpha = 0.8) +
+  facet_wrap(~ is_potentially_hazardous_asteroid, ncol = 2) + 
+  scale_fill_manual(values = c(
+    "FALSE" = "slateblue",
+    "TRUE" = "dodgerblue3"
+  )) +
+  labs(
+    title = "Distribution of min diameter by whether it is a potentially hazardous asteroid",
+    x = "Estimated minimum diameter (km)",
+    y = "Count of Asteroids"
+  )
 
-month <- factor(month(NASA_Clean$first_observation_date))
+ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentially_hazardous_asteroid)) +
+  geom_histogram(binwidth = 3, color = "midnightblue", alpha = 0.8) +
+  facet_wrap(~ is_potentially_hazardous_asteroid, ncol = 2) + 
+  scale_fill_manual(values = c(
+    "FALSE" = "slateblue",
+    "TRUE" = "dodgerblue3"
+  )) +
+  labs(
+    title = "Distribution of max diameter by whether it is a potentially hazardous asteroid",
+    x = "Estimated maximum diameter (km)",
+    y = "Count of Asteroids"
+  )
 
+ggplot(NASA_Clean, aes(x = orbit_class_type, fill = is_potentially_hazardous_asteroid)) +
+  geom_bar(position = "fill", colour = "midnightblue", alpha = 0.8) +
+  scale_fill_manual(values = c(
+    "FALSE" = "slateblue",
+    "TRUE" = "dodgerblue3"
+  )) +
+  labs(
+    title = "Proportion of potentially hazardous asteroids by orbit class",
+    x = "Orbit class",
+    y = "Proportion"
+  )
 
 NASA_Clean %>%
-  # 1. Keep only rows where the factor is "true" (adjust case if needed, e.g., "TRUE")
-  filter(is_potentially_hazardous_asteroid == "true") %>%
-  # 2. Group dates by month and count them
-  count(month = floor_date(first_observation_date, "month")) %>%
-  # 3. Plot
-  ggplot(aes(x = month, y = n)) +
-  geom_col(fill = "steelblue") +
+  filter(is_potentially_hazardous_asteroid == "TRUE") %>%
+  mutate(
+    year = factor(year(first_observation_date)),
+    month = month(first_observation_date, label = TRUE)) %>%
+  count(year, month) %>%
+  ggplot(aes(x = month, y = n, color = year, group = year)) +
+  geom_line(linewidth = 1, alpha = 0.7) +
+  geom_point(size = 2) +
   labs(
-    title = "Count of 'true' by Month",
-    x = "Month",
-    y = "Count"
+    title = "Potentially Hazardous Asteroids by Month (across all years)",
+    x = "Month of First Observation",
+    y = "Count",
+    color = "Year"
   )
+
+NASA_Clean %>%
+  filter(is_potentially_hazardous_asteroid == "TRUE",
+         between(year(first_observation_date), 
+                 year(max(first_observation_date, na.rm = TRUE))-10, 
+                 year(max(first_observation_date, na.rm = TRUE)))) %>%
+  mutate(
+    year = factor(year(first_observation_date)),
+    month = month(first_observation_date, label = TRUE)) %>%
+  count(year, month) %>%
+  ggplot(aes(x = month, y = n, color = year, group = year)) +
+  geom_line(linewidth = 1, alpha = 0.7) +
+  geom_point(size = 2) +
+  labs(
+    title = "Potentially Hazardous Asteroids by Month (between 2010-2020)",
+    x = "Month of First Observation (2010-2020)",
+    y = "Count",
+    color = "Year"
+  )
+
 NASA_Clean %>%
   filter(!is.na(first_observation_date)) %>%
   mutate(ym = floor_date(first_observation_date, "month")) %>%
   group_by(ym) %>%
-  summarise(n = sum(is_potentially_hazardous_asteroid == "Yes", na.rm = TRUE), .groups = "drop") %>%
+  summarise(n = sum(is_potentially_hazardous_asteroid == "TRUE", na.rm = TRUE), .groups = "drop") %>%
   complete(ym = seq(min(ym), max(ym), by = "month"), fill = list(n = 0)) %>%
   group_by(month = month(ym, label = TRUE)) %>%
   summarise(avg_true = mean(n)) %>%
   ggplot(aes(x = month, y = avg_true)) +
-  geom_col(fill = "mediumslateblue") +
+  geom_col(fill = "slateblue", colour = "midnightblue") +
   labs(
     title = "Average Number of Potentially Hazardous Asteroids by Calendar Month",
-    x = "Month",
+    x = "Month of First Observation",
     y = "Average Count"
   )
 
+NASA_Clean %>%
+  filter(!is.na(first_observation_date)) %>%
+  mutate(selectedyear = floor_date(first_observation_date, "year")) %>%
+  group_by(selectedyear) %>%
+  summarise(n = sum(is_potentially_hazardous_asteroid == "TRUE", na.rm = TRUE), .groups = "drop") %>%
+  complete(selectedyear = seq(min(selectedyear), max(selectedyear), by = "year"), fill = list(n = 0)) %>%
+  group_by(year = year(selectedyear)) %>%
+  summarise(avg_true = mean(n)) %>%
+  ggplot(aes(x = year, y = avg_true)) +
+  geom_col(fill = "slateblue", colour = "midnightblue") +
+  labs(
+    title = "Number of Potentially Hazardous Asteroids by Year",
+    x = "Year of First Observation",
+    y = "Count of potentially Hazardous Asteroids"
+  )
 
+NASA_Clean %>%
+  filter(!is.na(first_observation_date)) %>%
+  mutate(selectedyear = floor_date(first_observation_date, "year")) %>%
+  group_by(selectedyear) %>%
+  summarise(total_asteroids = n(), .groups = "drop") %>%
+  complete(
+    selectedyear = seq(min(selectedyear), max(selectedyear), by = "year"),
+    fill = list(total_asteroids = 0)
+  ) %>%
+  mutate(year = year(selectedyear)) %>%
+  ggplot(aes(x = year, y = total_asteroids)) +
+  geom_col(fill = "dodgerblue3", colour = "midnightblue") +
+  labs(
+    title = "Total Number of Asteroids by Year",
+    x = "Year of First Observation",
+    y = "Total Number of Asteroids"
+  )
 
+ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = perihelion_distance, fill = is_potentially_hazardous_asteroid, alpha = 0.8)) +
+  geom_boxplot(    
+    outlier.size = 0.8,
+    outlier.alpha = 0.25) +
+  scale_fill_manual(values = c(
+    "FALSE" = "slateblue",
+    "TRUE" = "dodgerblue3"
+  )) +
+  labs(
+    title = "Perihelion Distance by Whether the Asteroid is Hazardous or Not",
+    x = "Potentially Hazardous?",
+    y = "Perihelion Distance"
+  ) +
+  guides(fill = "none", alpha = "none")
 
+ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = aphelion_distance, fill = is_potentially_hazardous_asteroid, alpha = 0.8)) +
+  geom_boxplot(    
+    outlier.size = 0.8,
+    outlier.alpha = 0.25) +
+  scale_y_log10() +
+  scale_fill_manual(values = c(
+    "FALSE" = "slateblue",
+    "TRUE" = "dodgerblue3"
+  )) +
+  labs(
+    title = "Aphelion Distance by Whether the Asteroid is Hazardous or Not",
+    x = "Potentially Hazardous?",
+    y = "Aphelion Distance"
+  ) +
+  guides(fill = "none", alpha = "none")
+
+ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = aphelion_distance, fill = is_potentially_hazardous_asteroid, alpha = 0.8)) +
+  geom_boxplot(    
+    outlier.size = 0.8,
+    outlier.alpha = 0.25) +
+  coord_cartesian(ylim = c(0, 8)) +
+  scale_fill_manual(values = c(
+    "FALSE" = "slateblue",
+    "TRUE" = "dodgerblue3"
+  )) +
+  labs(
+    title = "Aphelion Distance by Whether the Asteroid is Hazardous or Not (y limit of 8)",
+    x = "Potentially Hazardous?",
+    y = "Aphelion Distance"
+  ) +
+  guides(fill = "none", alpha = "none")
 
 ######################
 ## DATA PREPARATION ##
@@ -122,19 +265,11 @@ NASA_Clean %>%
 
 NASA_Clean$orbit_class_type <- as.factor(NASA_Clean$orbit_class_type)
 
-NASA_Clean$is_sentry_object <- factor(
-  NASA_Clean$is_sentry_object,
-  levels = c(FALSE, TRUE),
-  labels = c("No", "Yes")
-)
-
 NASA_Clean$is_potentially_hazardous_asteroid <- factor(
   NASA_Clean$is_potentially_hazardous_asteroid,
   levels = c(FALSE, TRUE),
-  labels = c("No", "Yes")
+  labels = c("False", "True")
 )
-
-NASA_Clean$orbit_class_description <- as.factor(NASA_Clean$orbit_class_description)
 
 NASA_UdatedDataForModel <- NASA_Clean %>%
   mutate(
@@ -142,13 +277,42 @@ NASA_UdatedDataForModel <- NASA_Clean %>%
     observation_period_days = as.numeric(as.Date(last_observation_date) -as.Date(first_observation_date)),
     month_of_year = month(as.Date(first_observation_date))
   )
-NASA_UdatedDataForModel$designation <- NULL
-NASA_UdatedDataForModel$orbit_class_description <- NULL
-NASA_UdatedDataForModel$orbit_id <- NULL
 NASA_UdatedDataForModel$first_observation_date <- NULL
 NASA_UdatedDataForModel$last_observation_date <- NULL
 
-str(NASA_Clean)
+vif_test_model <- glm(
+  is_potentially_hazardous_asteroid ~
+    absolute_magnitude_h +
+    kilometers_estimated_diameter_min + 
+    kilometers_estimated_diameter_max + 
+    orbit_class_type +
+    perihelion_distance +
+    aphelion_distance +
+    first_observation_year +
+    observation_period_days +
+    month_of_year,
+  data = NASA_UdatedDataForModel,
+  family = binomial
+)
+car::vif(vif_test_model)
+
+NASA_UdatedDataForModel$kilometers_estimated_diameter_max <- NULL
+vif_test_model2 <- glm(
+  is_potentially_hazardous_asteroid ~
+    absolute_magnitude_h +
+    kilometers_estimated_diameter_min + 
+    orbit_class_type +
+    perihelion_distance +
+    aphelion_distance +
+    first_observation_year +
+    observation_period_days +
+    month_of_year,
+  data = NASA_UdatedDataForModel,
+  family = binomial
+)
+car::vif(vif_test_model2)
+
+str(NASA_UdatedDataForModel)
 colMeans(is.na(NASA_Clean))*100
 table(NASA_Clean$is_potentially_hazardous_asteroid)
 dim(NASA_Clean)
@@ -166,74 +330,106 @@ dim(test_data)
 prop.table(table(train_data$is_potentially_hazardous_asteroid)) *100
 prop.table(table(test_data$is_potentially_hazardous_asteroid)) *100
 
-##########################################
+################################
+## LOGISITIC REGRESSION MODEL ##
+################################
 
-logistic_model_1 <-glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + is_sentry_object + kilometers_estimated_diameter_min + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
+logistic_model_1 <-glm(is_potentially_hazardous_asteroid ~ .,
                        data = train_data,
                        family = binomial)
 summary(logistic_model_1)
 
-car::vif(logistic_model_1)
-
-logistic_model_2 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + is_sentry_object + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
+logistic_model_2 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days,
                         data = train_data,
-                        family = binomial
-)
-car::vif(logistic_model_2)
+                        family = binomial)
+summary(logistic_model_2)
+
+logistic_model_3 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + first_observation_year + observation_period_days,
+                        data = train_data,
+                        family = binomial)
+summary(logistic_model_3)
 
 stepwise_model <- step(
-  logistic_model_2,
+  logistic_model_1,
   direction = "both",
   trace = 1
 )
 summary(stepwise_model)
 
-neo_predictions <- test_data %>%
-  mutate(
-    predicted_probability = predict(
-      stepwise_model,
-      newdata = test_data,
-      type = "response"
-    )
-  )
+logistic_prob_train <- predict(
+    stepwise_model,
+    newdata = train_data,
+    type = "response"
+)
 
-neo_predictions <- neo_predictions %>%
-  mutate(
-    predicted_class = factor(
-      ifelse(predicted_probability >= 0.5, "Yes", "No"),
-      levels = c("No", "Yes")
-    )
+logistic_pred_train <- factor(
+    ifelse(logistic_prob_train >= 0.5, "True", "False"),
+    levels = c("False", "True")
+)
+
+logistic_cm_train <- confusionMatrix(
+  logistic_pred_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+logistic_cm_train
+
+logistic_pred_improved_train <- factor(
+  ifelse(logistic_prob_train >= 0.4, "True", "False"),
+  levels = c("False", "True")
+)
+logistic_cm_improved_train <- confusionMatrix(
+  logistic_pred_improved_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+logistic_cm_improved_train
+
+thresholds <- seq(0.05, 0.95, by = 0.01)
+threshold_results <- data.frame(
+  threshold = thresholds,
+  precision = NA,
+  recall = NA,
+  f1 = NA
+)
+for (i in seq_along(thresholds)) {
+  predicted_class <- ifelse(
+    logistic_prob_train >= thresholds[i],
+    "True",
+    "False"
   )
-head(neo_predictions)
-install.packages("Metrics")
-library("Metrics")
-install.packages("yardstick")
-library("yardstick")
-accuracy(
-  neo_predictions,
-  truth = is_potentially_hazardous_asteroid,
-  estimate = predicted_class
+  predicted_class <- factor(
+    predicted_class,
+    levels = c("False", "True")
+  )
+  cm <- confusionMatrix(
+    predicted_class,
+    train_data$is_potentially_hazardous_asteroid,
+    positive = "True"
+  )
+  threshold_results$precision[i] <- cm$byClass["Pos Pred Value"]
+  threshold_results$recall[i] <- cm$byClass["Sensitivity"]
+  threshold_results$f1[i] <- cm$byClass["F1"]
+}
+best_threshold <- threshold_results[
+  which.max(threshold_results$f1),
+]
+best_threshold
+
+logistic_pred_best_threshold_train <- factor(
+  ifelse(logistic_prob_train >= best_threshold$threshold, "True", "False"),
+  levels = c("False", "True")
 )
-precision(
-  neo_predictions,
-  truth = is_potentially_hazardous_asteroid,
-  estimate = predicted_class,
-  event_level = "second"
+logistic_cm_best_threshold_train <- confusionMatrix(
+  logistic_pred_best_threshold_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
 )
-recall(
-  neo_predictions,
-  truth = is_potentially_hazardous_asteroid,
-  estimate = predicted_class,
-  event_level = "second"
-)
-conf_mat(
-  neo_predictions,
-  truth = is_potentially_hazardous_asteroid,
-  estimate = predicted_class
-)
+logistic_cm_best_threshold_train
 
 install.packages("MASS")
 library(MASS)
+
 LDA_model_1 <- MASS::lda(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + is_sentry_object + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
               data = train_data)
 # NOTE WE REMOVED THE KM MAX DUE TO COLLINEARITY
@@ -531,11 +727,3 @@ svm_cm <- confusionMatrix(
   positive = "Yes"
 )
 svm_cm
-
-
-
-
-
-
-
-
