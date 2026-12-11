@@ -3,12 +3,11 @@
 ## NASA NEAR-EARTH OBJECTS PREDICTION ANALYSIS
 ## Emily Nix - en288
 ##
-## Objective:
+## Objective: 
+## To what extent can the physical and orbital characteristics of near-Earth objects predict whether they could potentially be hazardous to Earth, and how do the models covered compare in their performance?
 ##
-## Columns in dataset:
-## 
 ## Recommended environment:
-## 
+## All packages have been installed and run on R version 4.6.2, run on any version later than this.
 #########################################################################################################
 
 # This section determines if any of the packages are currently uninstalled on users device and automatically installs the pakcages that are necessary but missing
@@ -20,18 +19,18 @@ missing_packages <- required_packages[
 # Install only the missing packages.
 if (length(missing_packages) > 0) {install.packages(missing_packages)}
 
-# Packages that need to be installed for this code (only need to be installed once)
-# install.packages("tidyverse")
-# install.packages("dplyr")
-# install.packages("car")
-# install.packages("rsample")
-# install.packages("yardstick")
-# install.packages("caret")
-# install.packages("MASS")
-# install.packages("e1071")
-# install.packages("randomForest")
-# install.packages("keras3")
-# install.packages("ROCR")
+# Packages that need to be installed for this code (only need to be installed once) & the package version installed when writing this code:
+# install.packages("tidyverse") 2.0.0
+# install.packages("dplyr") 1.2.1
+# install.packages("car") 3.1-5
+# install.packages("rsample") 1.3.2
+# install.packages("yardstick") 1.5.0
+# install.packages("caret") 7.1-0
+# install.packages("MASS") 7.3-66
+# install.packages("e1071") 1.7-17
+# install.packages("randomForest") 4.7-1.2
+# install.packages("keras3") 1.5.1
+# install.packages("ROCR") 1.0-12
 
 # Load libraries from packages - this must be run to load the library into the R document
 library(tidyverse)
@@ -99,7 +98,7 @@ prop.table(table(NASA_Clean$is_potentially_hazardous_asteroid))*100
 #####################################
 ## EXPLORATORY DATA ANALYSIS (EDA) ##
 #####################################
-ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_min, fill = is_potentially_hazardous_asteroid)) +
+ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentially_hazardous_asteroid)) +
   geom_histogram(binwidth = 3, color = "midnightblue", alpha = 0.8) +
   facet_wrap(~ is_potentially_hazardous_asteroid, ncol = 2) + 
   scale_fill_manual(values = c(
@@ -355,12 +354,12 @@ logistic_model_1 <-glm(is_potentially_hazardous_asteroid ~ .,
                        family = binomial)
 summary(logistic_model_1)
 
-logistic_model_2 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days,
+logistic_model_2 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days,
                         data = train_data,
                         family = binomial)
 summary(logistic_model_2)
 
-logistic_model_3 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + first_observation_year + observation_period_days,
+logistic_model_3 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + first_observation_year + observation_period_days,
                         data = train_data,
                         family = binomial)
 summary(logistic_model_3)
@@ -400,6 +399,7 @@ logistic_cm_improved_train <- confusionMatrix(
   positive = "True"
 )
 logistic_cm_improved_train
+# Experiment to see if lowering the threshold would make the trade-off between Accuracy, Sensitivity and Specificity any better
 
 thresholds <- seq(0.05, 0.95, by = 0.01)
 threshold_results_logistic <- data.frame(
@@ -463,7 +463,7 @@ logistic_cm_test
 ########################################
 ## LINEAR DISCRIMINANT ANALYSIS (LDA) ##
 ########################################
-LDA_model_1 <- MASS::lda(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_min + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
+LDA_model_1 <- MASS::lda(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
               data = train_data)
 LDA_model_1
 
@@ -471,6 +471,18 @@ LDA_prob_train <- predict(
   LDA_model_1,
   newdata = train_data
 )$posterior[, "True"]
+
+LDA_pred_train <- factor(
+  ifelse(LDA_prob_train >= 0.5, "True", "False"),
+  levels = c("False", "True")
+)
+LDA_cm_train <- confusionMatrix(
+  LDA_pred_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+LDA_cm_train
+
 
 threshold_results_LDA <- data.frame(
   threshold = thresholds,
@@ -558,7 +570,7 @@ SVM_tuning_1 <- tune(
   )
 )
 SVM_tuning_1
-
+# If tuning_2 and tuning_3 take too long to run then can skip to line 597 - SVM_model_2 as the tuning functions are just calcualtions to find the optimal cost and gamma parameters
 SVM_tuning_2 <- tune(
   svm,
   is_potentially_hazardous_asteroid ~ .,
@@ -602,6 +614,18 @@ SVM_prob_train <- attr(
   SVM_prob_train,
   "probabilities"
 )[, "True"]
+
+SVM_pred_train <- factor(
+  ifelse(SVM_prob_train >= 0.5, "True", "False"),
+  levels = c("False", "True")
+)
+SVM_cm_train <- confusionMatrix(
+  SVM_pred_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+SVM_cm_train
+
 threshold_results_SVM <- data.frame(
   threshold = thresholds,
   precision = NA,
@@ -702,10 +726,21 @@ importance(RF_model_1)
 varImpPlot(RF_model_1)
 
 RF_prob_train <- predict(
-  RF_model_1,
+  bag_model,
   newdata = train_data,
   type = "prob"
 )[, "True"]
+RF_pred_train <- factor(
+  ifelse(RF_prob_train >= 0.5, "True", "False"),
+  levels = c("False", "True")
+)
+RF_cm_train <- confusionMatrix(
+  RF_pred_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+RF_cm_train
+
 threshold_results_RF <- data.frame(
   threshold = thresholds,
   precision = NA,
@@ -748,7 +783,7 @@ RF_cm_best_threshold_train <- confusionMatrix(
 RF_cm_best_threshold_train
 
 RF_prob_test <- predict(
-  RF_model_1,
+  bag_model,
   newdata = test_data,
   type = "prob"
 )[, "True"]
@@ -820,30 +855,21 @@ history_DL <- DL_model %>% fit(
   validation_split = 0.2
 )
 plot(history_DL)
-DL_probabilities <- predict(DL_model, x_test_DL)
-
-DL_predicted_class <- ifelse(
-  DL_probabilities >= 0.5,
-  "True",
-  "False"
-)
-
-DL_predicted_class <- factor(
-  DL_predicted_class,
-  levels = c("False", "True")
-)
-
-DL_confusion <- confusionMatrix(
-  DL_predicted_class,
-  factor(test_data$is_potentially_hazardous_asteroid, levels = c("False", "True")),
-  positive = "True"
-)
-
-DL_confusion
 
 DL_prob_train <- as.vector(
   predict(DL_model, x_train_DL)
 )
+DL_pred_train <- factor(
+  ifelse(DL_prob_train >= 0.5, "True", "False"),
+  levels = c("False", "True")
+)
+DL_cm_train <- confusionMatrix(
+  DL_pred_train,
+  train_data$is_potentially_hazardous_asteroid,
+  positive = "True"
+)
+DL_cm_train
+
 threshold_results_DL <- data.frame(
   threshold = thresholds,
   precision = NA,
@@ -940,7 +966,7 @@ legend(
     paste("SVM (Area Under Curve =", round(auc_SVM, 3), ")"),
     paste("Deep Learning (Area Under Curve =", round(auc_DL, 3), ")")
   ),
-  col = c("darkorchid", "deepskyblue3", "seagreen", "palevioletred1", "sandybrown"),
+  col = c("darkorchid", "deepskyblue3", "seagreen", "sandybrown", "palevioletred1"),
   lwd = 4
 )
 
@@ -961,3 +987,54 @@ AUC_comparison <- data.frame(
   )
 )
 AUC_comparison[order(-AUC_comparison$AUC), ]
+
+###########################################################
+## POTENTIALLY HAZARDOUS ASTEROID PROBABILITY CALCULATOR ##
+###########################################################
+
+# This is tool created for the user to input the attributes of an asteroid to determine its probability of being potentially hazardous (using the bagged random forest model)
+# TO USE: insert attribute next to each <- of the variable below (for orbit_class_type it needs to be within the "" provided), make sure your answer matches the accepted inputs given in the comment below each variable (capitalisation must match)
+# only input is required between the ############# section below:
+
+#############
+absolute_magnitude_input <- 21
+# CHOOSE: numeric (12-32)
+estimated_max_diameter_input <- 9.6
+# CHOOSE: numeric (0-18)
+orbit_class_type_input <- "AMO"
+# CHOOSE: "AMO", "APO", "ATE", "IEO"
+perihelion_distance_input <- 0.199
+# CHOOSE: numeric (0.09-1.3)
+aphelion_distance_input <- 3.33
+# CHOOSE: numeric(0.8-10)
+first_observation_year_input <- 2018
+# CHOOSE: numeric (1934-2020)
+observation_period_days_input <- 11500
+# CHOOSE: numeric (0-32000)
+month_of_year_input <- 8
+# CHOOSE: numeric (1-12)
+#############
+
+new_asteroid <- data.frame(
+  absolute_magnitude_h = absolute_magnitude_input,
+  kilometers_estimated_diameter_max = estimated_max_diameter_input,
+  orbit_class_type = factor(orbit_class_type_input,
+                          levels = levels(train_data$orbit_class_type)),
+  perihelion_distance = perihelion_distance_input,
+  aphelion_distance = aphelion_distance_input,
+  first_observation_year = first_observation_year_input,
+  observation_period_days = observation_period_days_input,
+  month_of_year = month_of_year_input
+)
+
+hazardous_probability <- predict(
+  bag_model,
+  newdata = new_asteroid,
+  type = "prob"
+)[, "True"]
+
+print(paste(
+  "Probability of asteroid being hazardous:",
+  round(hazardous_probability * 100, 2), "%"
+))
+
