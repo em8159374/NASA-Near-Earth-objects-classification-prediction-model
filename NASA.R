@@ -67,6 +67,7 @@ NASA_NearEarthObjects$designation[!grepl("^-?[0-9.]+$", NASA_NearEarthObjects$de
 sum(duplicated(NASA_NearEarthObjects))
 sum(is.na(NASA_NearEarthObjects))
 colSums(is.na(NASA_NearEarthObjects))
+# Check for duplicates and missing values - the majority of 'names_limited' is blank
 
 NASA_Clean <- NASA_NearEarthObjects
 NASA_Clean$name_limited <- NULL
@@ -77,16 +78,19 @@ NASA_Clean$id <- NULL
 NASA_Clean$orbit_class_description <- NULL
 NASA_Clean$orbit_id <- NULL
 NASA_Clean$is_sentry_object <- NULL
+# Remove all descriptive columns that shouldn't be used to predict whether the asteroid is hazardous or not
 
 length(unique(NASA_Clean$designation))
 NASA_Clean$designation <- NULL
 
 colSums(is.na(NASA_Clean))
 summary(NASA_Clean)
+# Check the structure and distribution of the cleaned data
 
 invalid_dates <- NASA_Clean %>%
   filter(first_observation_date > last_observation_date)
 nrow(invalid_dates)
+# Check for invalid dates (where the first observation date is after the last observation date)
 
 table(NASA_Clean$orbit_class_type)
 
@@ -94,11 +98,12 @@ NASA_Clean <- na.omit(NASA_Clean)
 # Important to note this step was done as when it comes to predictions the columns must be of same length and there are only 16 missing values across the whole dataset (0.067%)
 
 prop.table(table(NASA_Clean$is_potentially_hazardous_asteroid))*100
+# Class imbalance of 91.3% False to 8.7% True
 
 #####################################
 ## EXPLORATORY DATA ANALYSIS (EDA) ##
 #####################################
-ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentially_hazardous_asteroid)) +
+ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_min, fill = is_potentially_hazardous_asteroid)) +
   geom_histogram(binwidth = 3, color = "midnightblue", alpha = 0.8) +
   facet_wrap(~ is_potentially_hazardous_asteroid, ncol = 2) + 
   scale_fill_manual(values = c(
@@ -108,9 +113,10 @@ ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentia
   guide = "none") +
   labs(
     title = "Distribution of min diameter by whether it is a potentially hazardous asteroid",
-    x = "Estimated minimum diameter (km)",
+    x = "Estimated min diameter (km)",
     y = "Count of Asteroids"
   )
+# Visual of minimum diameter per class
 
 ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentially_hazardous_asteroid)) +
   geom_histogram(binwidth = 3, color = "midnightblue", alpha = 0.8) +
@@ -126,6 +132,7 @@ ggplot(NASA_Clean, aes(x = kilometers_estimated_diameter_max, fill = is_potentia
     y = "Count of Asteroids",
     fill = NULL
   )
+# Visual of maximum diameter per class
 
 ggplot(NASA_Clean, aes(x = orbit_class_type, fill = is_potentially_hazardous_asteroid)) +
   geom_bar(position = "fill", colour = "midnightblue", alpha = 0.8) +
@@ -139,6 +146,7 @@ ggplot(NASA_Clean, aes(x = orbit_class_type, fill = is_potentially_hazardous_ast
     x = "Orbit class",
     y = "Proportion"
   )
+# Visual of orbit type per class
 
 NASA_Clean %>%
   filter(is_potentially_hazardous_asteroid == "TRUE") %>%
@@ -155,6 +163,7 @@ NASA_Clean %>%
     y = "Count",
     color = "Year"
   )
+# Visual of positive cases in each month (across all years)
 
 NASA_Clean %>%
   filter(is_potentially_hazardous_asteroid == "TRUE",
@@ -174,6 +183,7 @@ NASA_Clean %>%
     y = "Count",
     color = "Year"
   )
+# Simplified visual ot only show the last 10 years of the dataset
 
 NASA_Clean %>%
   filter(!is.na(first_observation_date)) %>%
@@ -190,6 +200,7 @@ NASA_Clean %>%
     x = "Month of First Observation",
     y = "Average Count"
   )
+# Visual for the average number of positive cases per month to see if there's a correlation between where the Earth is in its orbit around the Sun and the number of potentially hazardous asteroids
 
 NASA_Clean %>%
   filter(!is.na(first_observation_date)) %>%
@@ -206,6 +217,7 @@ NASA_Clean %>%
     x = "Year of First Observation",
     y = "Count of potentially Hazardous Asteroids"
   )
+# Number of positive cases per year - increases dramatically after 2000
 
 NASA_Clean %>%
   filter(!is.na(first_observation_date)) %>%
@@ -224,6 +236,7 @@ NASA_Clean %>%
     x = "Year of First Observation",
     y = "Total Number of Asteroids"
   )
+# Is this increase from the last graph just due to the use of better observational technologies? From this graph we can see all observation increased after 2000.
 
 ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = perihelion_distance, fill = is_potentially_hazardous_asteroid, alpha = 0.8)) +
   geom_boxplot(    
@@ -239,6 +252,7 @@ ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = perihe
     y = "Perihelion Distance"
   ) +
   guides(fill = "none", alpha = "none")
+# Distribution of perihelion distance by class
 
 ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = aphelion_distance, fill = is_potentially_hazardous_asteroid, alpha = 0.8)) +
   geom_boxplot(    
@@ -255,6 +269,7 @@ ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = apheli
     y = "Aphelion Distance"
   ) +
   guides(fill = "none", alpha = "none")
+# Distribution of Aphelion distance by class (on a log scale as there's one observation that is very large)
 
 ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = aphelion_distance, fill = is_potentially_hazardous_asteroid, alpha = 0.8)) +
   geom_boxplot(    
@@ -271,18 +286,19 @@ ggplot(NASA_Clean, aes(x = factor(is_potentially_hazardous_asteroid), y = apheli
     y = "Aphelion Distance"
   ) +
   guides(fill = "none", alpha = "none")
+# Distribution of Aphelion distance by class (y limit of 8 to see the distrbution slightly better)
 
 ######################
 ## DATA PREPARATION ##
 ######################
 
 NASA_Clean$orbit_class_type <- as.factor(NASA_Clean$orbit_class_type)
-
 NASA_Clean$is_potentially_hazardous_asteroid <- factor(
   NASA_Clean$is_potentially_hazardous_asteroid,
   levels = c(FALSE, TRUE),
   labels = c("False", "True")
 )
+# Make sure categorical variables are interpreted as factors
 
 NASA_UdatedDataForModel <- NASA_Clean %>%
   mutate(
@@ -292,6 +308,7 @@ NASA_UdatedDataForModel <- NASA_Clean %>%
   )
 NASA_UdatedDataForModel$first_observation_date <- NULL
 NASA_UdatedDataForModel$last_observation_date <- NULL
+# Creat 3 new (more informative) predictors from the first and last observation dates
 
 vif_test_model <- glm(
   is_potentially_hazardous_asteroid ~
@@ -326,6 +343,7 @@ vif_test_model2 <- glm(
   family = binomial
 )
 car::vif(vif_test_model2)
+# No multicolliearity seen after removing estimated minimum diameter
 
 str(NASA_UdatedDataForModel)
 colMeans(is.na(NASA_Clean))*100
@@ -340,10 +358,12 @@ data_split <- initial_split(
 )
 train_data <- training(data_split)
 test_data <- testing(data_split)
+# SPlit the data into a training and test data set ready for use on models
 dim(train_data)
 dim(test_data)
 prop.table(table(train_data$is_potentially_hazardous_asteroid)) *100
 prop.table(table(test_data$is_potentially_hazardous_asteroid)) *100
+# CHeck to make sure the proportion of positive and negative response are roughly equal in both the training and test dataset
 
 ################################
 ## LOGISITIC REGRESSION MODEL ##
@@ -353,16 +373,13 @@ logistic_model_1 <-glm(is_potentially_hazardous_asteroid ~ .,
                        data = train_data,
                        family = binomial)
 summary(logistic_model_1)
+# Fit the full logistic regression model
 
 logistic_model_2 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days,
                         data = train_data,
                         family = binomial)
 summary(logistic_model_2)
-
-logistic_model_3 <- glm(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + first_observation_year + observation_period_days,
-                        data = train_data,
-                        family = binomial)
-summary(logistic_model_3)
+# Remove month_of_year as it had the greatest p-value meaning it was not statistically significant and will not contribute well to the outcome of whether an asteroid is hazardous or not
 
 stepwise_model <- step(
   logistic_model_1,
@@ -370,24 +387,26 @@ stepwise_model <- step(
   trace = 1
 )
 summary(stepwise_model)
+# Stepwise selection model agrees with my decision to remove month_of_year from the model, this time based on the AIC criterion.
+# This is our best logistic regression model
 
 logistic_prob_train <- predict(
     stepwise_model,
     newdata = train_data,
     type = "response"
 )
-
+# Predict positive class probabilities using our decided logistic regression model
 logistic_pred_train <- factor(
     ifelse(logistic_prob_train >= 0.5, "True", "False"),
     levels = c("False", "True")
 )
-
 logistic_cm_train <- confusionMatrix(
   logistic_pred_train,
   train_data$is_potentially_hazardous_asteroid,
   positive = "True"
 )
 logistic_cm_train
+# Make predictions on the training dataset using a threshold of 0.5
 
 logistic_pred_improved_train <- factor(
   ifelse(logistic_prob_train >= 0.4, "True", "False"),
@@ -402,13 +421,13 @@ logistic_cm_improved_train
 # Experiment to see if lowering the threshold would make the trade-off between Accuracy, Sensitivity and Specificity any better
 
 thresholds <- seq(0.05, 0.95, by = 0.01)
+# This thresholds variable will be used in all 5 models
 threshold_results_logistic <- data.frame(
   threshold = thresholds,
   precision = NA,
   recall = NA,
   f1 = NA
 )
-# This thresholds variable will be used in all 5 models
 for (i in seq_along(thresholds)) {
   predicted_class_logistic <- ifelse(
     logistic_prob_train >= thresholds[i],
@@ -432,6 +451,7 @@ best_threshold_logistic <- threshold_results_logistic[
   which.max(threshold_results_logistic$f1),
 ]
 best_threshold_logistic
+# This function loops through possible threshold values between 0.05 and 0.95 to determine the optimal one based on Precision, Recall and F1 score
 
 logistic_pred_best_threshold_train <- factor(
   ifelse(logistic_prob_train >= best_threshold_logistic$threshold, "True", "False"),
@@ -443,6 +463,7 @@ logistic_cm_best_threshold_train <- confusionMatrix(
   positive = "True"
 )
 logistic_cm_best_threshold_train
+# we can see by comparing the 0.5 threshold outcomes to the optimal threshold outcome: the accuracy (91.1% -> 86.9%), sensitivity (13.5% -> 86.7%), specificity (98.5% -> 87.0%), so by using this new threshold of 0.16 we can increase the number of correctly identified positive cases drastically
 
 logistic_prob_test <- predict(
   stepwise_model,
@@ -459,6 +480,10 @@ logistic_cm_test <- confusionMatrix(
   positive = "True"
 )
 logistic_cm_test
+# Shows how the model performs on unseen test data 
+# Accuracy - 86.4% - overall percentage of correct predictions
+# Sensitivity - 83.9% - percentage of actual hazardous asteroids correctly identified
+# Specificity - 86.7% - percentage of non-hazardous asteroids correctly identified
 
 ########################################
 ## LINEAR DISCRIMINANT ANALYSIS (LDA) ##
@@ -466,6 +491,7 @@ logistic_cm_test
 LDA_model_1 <- MASS::lda(is_potentially_hazardous_asteroid ~ absolute_magnitude_h + kilometers_estimated_diameter_max + orbit_class_type + perihelion_distance + aphelion_distance + first_observation_year + observation_period_days + month_of_year,
               data = train_data)
 LDA_model_1
+# Fit an LDA moedl with all predictors
 
 LDA_prob_train <- predict(
   LDA_model_1,
@@ -482,7 +508,7 @@ LDA_cm_train <- confusionMatrix(
   positive = "True"
 )
 LDA_cm_train
-
+# Make predictions on the training dataset using the default threshold of 0.5
 
 threshold_results_LDA <- data.frame(
   threshold = thresholds,
@@ -513,6 +539,7 @@ best_threshold_LDA <- threshold_results_LDA[
   which.max(threshold_results_LDA$f1),
 ]
 best_threshold_LDA
+# Best threshold is 0.13 
 
 LDA_pred_best_threshold_train <- factor(
   ifelse(LDA_prob_train >= best_threshold_LDA$threshold, "True", "False"),
@@ -524,6 +551,11 @@ LDA_cm_best_threshold_train <- confusionMatrix(
   positive = "True"
 )
 LDA_cm_best_threshold_train
+# comparing the statistics of the model for 0.5 threshold and best threshold:
+# Accuracy - 90.6% -> 85.2%
+# Sensitivity - 17.25 -> 86.3%
+# Specificity - 97.6% -> 85.1%
+# Major increase again by using the best threshold of 0.13
 
 LDA_prob_test <- predict(
   LDA_model_1,
@@ -539,6 +571,10 @@ LDA_cm_test <- confusionMatrix(
   positive = "True"
 )
 LDA_cm_test
+# Shows how the model performs on unseen test data 
+# Accuracy - 91.1% - overall percentage of correct predictions
+# Sensitivity - 84.3% - percentage of actual hazardous asteroids correctly identified
+# Specificity - 35.1% - percentage of non-hazardous asteroids correctly identified
 
 ##################################
 ## SUPPORT VECTOR MACHINE (SVM) ##
@@ -554,6 +590,7 @@ SVM_model_1 <- svm(
 )
 summary(SVM_model_1)
 
+# Next I'll tune the SVM to identify the best cost and gamma parameters to use in the model based on the trainng data
 set.seed(123)
 SVM_tuning_1 <- tune(
   svm,
@@ -604,6 +641,7 @@ SVM_model_2 <- svm(
   probability = TRUE
 )
 summary(SVM_model_2)
+# SVM model using the best cost and gamma found in the tuning step (cost = 1, gamma = 0.5)
 
 SVM_prob_train <- predict(
   SVM_model_2,
@@ -625,6 +663,7 @@ SVM_cm_train <- confusionMatrix(
   positive = "True"
 )
 SVM_cm_train
+# Prediction on trsaining data using default 0.5 threshold
 
 threshold_results_SVM <- data.frame(
   threshold = thresholds,
@@ -826,6 +865,7 @@ x_test_DL <- scale(
 )
 y_train_DL <- ifelse(train_data$is_potentially_hazardous_asteroid == "True", 1, 0)
 y_test_DL <- ifelse(test_data$is_potentially_hazardous_asteroid == "True", 1, 0)
+set.seed(12345)
 DL_model <- keras_model_sequential() %>%
   layer_dense(
     units = 16,
@@ -846,7 +886,6 @@ DL_model %>% compile(
   metrics = c("accuracy")
 )
 
-set.seed(12345)
 history_DL <- DL_model %>% fit(
   x_train_DL,
   y_train_DL,
